@@ -87,8 +87,25 @@ def send_test_sms(request):
             to=to_number,
             from_=config.from_number,
         )
-        return JsonResponse({"success": True, "sid": message.sid})
+        debug = {
+            "sid": message.sid,
+            "status": message.status,
+            "to": message.to,
+            "from": message.from_,
+            "direction": message.direction,
+            "error_code": message.error_code,
+            "error_message": message.error_message,
+            "price": message.price,
+            "price_unit": message.price_unit,
+            "date_created": str(message.date_created),
+        }
+        failed = message.status in ("failed", "undelivered") or message.error_code
+        return JsonResponse({"success": not failed, "debug": debug})
     except TwilioRestException as e:
-        return JsonResponse({"success": False, "error": e.msg}, status=400)
+        return JsonResponse({
+            "success": False,
+            "error": e.msg,
+            "debug": {"twilio_code": e.code, "status": e.status, "details": e.details},
+        }, status=400)
     except Exception as e:
         return JsonResponse({"success": False, "error": str(e)}, status=500)

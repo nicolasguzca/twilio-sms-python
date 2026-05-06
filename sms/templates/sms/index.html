@@ -111,6 +111,12 @@
       >
         Send Test SMS
       </button>
+
+      <!-- Debug output -->
+      <div id="debug-block" class="hidden">
+        <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Twilio Response</p>
+        <pre id="debug-output" class="bg-gray-900 text-green-400 rounded-lg p-4 text-xs overflow-x-auto whitespace-pre-wrap break-all"></pre>
+      </div>
     </div>
 
   </div>
@@ -193,11 +199,25 @@
           body: JSON.stringify(payload),
         });
         const data = await res.json();
-        showBanner(
-          'test-status',
-          data.success,
-          data.success ? `SMS sent! SID: ${data.sid}` : `Error: ${data.error}`
-        );
+
+        // Show debug block
+        const debugBlock = document.getElementById('debug-block');
+        const debugOut = document.getElementById('debug-output');
+        const payload = data.debug || (data.error ? { error: data.error, ...data } : null);
+        if (payload) {
+          debugOut.textContent = JSON.stringify(payload, null, 2);
+          debugBlock.classList.remove('hidden');
+        }
+
+        let msg;
+        if (data.success) {
+          msg = `Queued — SID: ${data.debug?.sid}. Status: "${data.debug?.status}". Check debug below.`;
+        } else if (data.debug?.error_code) {
+          msg = `Failed — ${data.debug.error_message} (error code ${data.debug.error_code})`;
+        } else {
+          msg = `Error: ${data.error || data.debug?.error_message || 'Unknown error'}`;
+        }
+        showBanner('test-status', data.success, msg);
       } catch (err) {
         showBanner('test-status', false, `Network error: ${err.message}`);
       } finally {
