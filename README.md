@@ -104,16 +104,38 @@ Open [http://localhost:8000](http://localhost:8000) in your browser.
 
 ## Usage
 
-### Saving credentials
+The app has two independent screens, selectable via the tab nav at the top:
 
-1. Open the app at `http://localhost:8000`
+| Screen | URL | Auth method |
+|---|---|---|
+| Auth Token | `http://localhost:8000/` | Account SID + Auth Token |
+| API Keys | `http://localhost:8000/api-key/` | Account SID + API Key SID + API Key Secret |
+
+Both screens work the same way and store their credentials independently in SQLite.
+
+### Auth Token screen
+
+1. Open `http://localhost:8000`
 2. In the **Credentials** card, enter:
    - **Account SID** — starts with `AC`, found in your [Twilio Console](https://console.twilio.com)
    - **Auth Token** — found below the Account SID in the console (use the eye icon to show/hide)
    - **From Phone Number** — your Twilio number in E.164 format (e.g. `+15551234567`)
 3. Click **Save Credentials** — a green banner confirms the save
 
-Credentials persist across server restarts. The form prefills with your saved values on every page load.
+### API Keys screen
+
+API Keys are the recommended auth method — they can be revoked individually without rotating your master auth token, and each key can have limited permissions.
+
+1. Open `http://localhost:8000/api-key/`
+2. Create an API key in the [Twilio Console → API keys & tokens](https://console.twilio.com/us1/account/keys-credentials/api-keys) (copy the secret on creation — it's only shown once)
+3. In the **API Key Credentials** card, enter:
+   - **Account SID** — still required; used in Twilio API URL paths
+   - **API Key SID** — starts with `SK`
+   - **API Key Secret** — the secret shown when you created the key
+   - **From Phone Number** — your Twilio number in E.164 format
+4. Click **Save API Key Credentials**
+
+Credentials persist across server restarts. Both forms prefill with saved values on every page load. The API Key Secret is encrypted at rest using Fernet (same as the Auth Token).
 
 ### Sending a test SMS
 
@@ -188,14 +210,17 @@ twilio-sms-python/
 
 ### Key files
 
-**`sms/models.py`** — `TwilioConfig` is a singleton model (enforced via `pk=1`). Only one row is ever written; saving always updates it in place.
+**`sms/models.py`** — Two singleton models (`TwilioConfig` and `TwilioApiKeyConfig`), each enforced via `pk=1`. Only one row is ever written per model; saving always updates it in place.
 
-**`sms/crypto.py`** — Fernet symmetric encryption wrappers. The `FIELD_ENCRYPTION_KEY` env var must be a valid 32-byte URL-safe base64 Fernet key. The auth token is encrypted before every database write and decrypted on every read.
+**`sms/crypto.py`** — Fernet symmetric encryption wrappers. The `FIELD_ENCRYPTION_KEY` env var must be a valid 32-byte URL-safe base64 Fernet key. Both the auth token and API key secret are encrypted before every database write and decrypted on every read.
 
-**`sms/views.py`** — Three views:
-- `GET /` — renders the page with prefilled credentials
-- `POST /api/credentials/` — validates and saves credentials
-- `POST /api/send-test/` — sends a test SMS and returns the full Twilio response
+**`sms/views.py`** — Six views (three per auth method):
+- `GET /` — Auth Token screen with prefilled credentials
+- `POST /api/credentials/` — validates and saves Auth Token credentials
+- `POST /api/send-test/` — sends a test SMS via Auth Token auth
+- `GET /api-key/` — API Keys screen with prefilled credentials
+- `POST /api/credentials-api-key/` — validates and saves API Key credentials
+- `POST /api/send-test-api-key/` — sends a test SMS via API Key auth
 
 ---
 
