@@ -95,10 +95,17 @@ python manage.py migrate
 ### 5. Start the development server
 
 ```bash
-python manage.py runserver
+source .venv/bin/activate && python manage.py runserver
 ```
 
 Open [http://localhost:8000](http://localhost:8000) in your browser.
+
+| Screen | URL |
+|---|---|
+| Auth Token | http://localhost:8000 |
+| API Keys | http://localhost:8000/api-key/ |
+
+> **Subsequent runs:** just `source .venv/bin/activate && python manage.py runserver` — no need to repeat the setup steps.
 
 ---
 
