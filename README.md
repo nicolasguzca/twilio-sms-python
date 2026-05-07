@@ -1,6 +1,6 @@
 # Twilio SMS Config Tool
 
-A lightweight Django web app for configuring and testing Twilio SMS credentials. Enter your Account SID, Auth Token, and phone number, save them, then fire a test message to any number — all from a single-page UI. The auth token is encrypted at rest using Fernet symmetric encryption.
+A lightweight Django web app for configuring and testing Twilio SMS credentials. Supports both **Auth Token** and **API Key** authentication methods. Enter your credentials, save them, then fire a test message to any number — all from a single-page UI. All secrets are encrypted at rest using Fernet symmetric encryption.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-blue) ![Django](https://img.shields.io/badge/Django-5.2-green) ![Twilio](https://img.shields.io/badge/Twilio-SMS-red)
 
@@ -8,12 +8,27 @@ A lightweight Django web app for configuring and testing Twilio SMS credentials.
 
 ## Features
 
-- **Credential management** — Store Account SID, Auth Token, and From Number in a local SQLite database
-- **Encrypted at rest** — Auth token is Fernet-encrypted before being written to the database; never stored in plaintext
-- **Prefilled form** — Saved credentials are loaded and prefilled on every page load
-- **Test SMS** — Send a real test message and see the full Twilio API response inline
-- **Debug output** — Full Twilio response surfaced in the UI: status, error code, error message, price, direction, and more
+- **Two auth methods** — Auth Token (quick setup) and API Keys (recommended for production)
+- **Credential management** — Both credential sets stored independently in local SQLite
+- **Encrypted at rest** — Auth token and API key secret are Fernet-encrypted before being written to the database; never stored in plaintext
+- **Prefilled forms** — Saved credentials load and prefill on every page visit
+- **Test SMS** — Send a real message and see the full Twilio API response inline
+- **Debug output** — Full Twilio response surfaced in the UI: status, error code, error message, price, direction, auth method used, and more
 - **Single-page UI** — No full-page reloads; all interactions use `fetch()` with inline status banners
+
+---
+
+## Auth Method Comparison
+
+| | Auth Token | API Keys |
+|---|---|---|
+| **Credentials needed** | Account SID + Auth Token | Account SID + API Key SID + API Key Secret |
+| **Recommended for** | Quick testing / local dev | Production, CI/CD, team environments |
+| **Can be revoked individually** | No — rotating the auth token affects everything | Yes — each key is independent |
+| **Scoped permissions** | No | Yes (Standard or ReadOnly) |
+| **Twilio recommendation** | — | Preferred |
+
+> **Recommendation:** Use Auth Token to get started quickly. Switch to API Keys once you're integrating with an application or sharing access with a team.
 
 ---
 
@@ -23,8 +38,8 @@ A lightweight Django web app for configuring and testing Twilio SMS credentials.
 |---|---|
 | Backend | Python 3.11+, Django 5.2 |
 | Database | SQLite (Django default) |
-| SMS | Twilio Python SDK |
-| Encryption | `cryptography` (Fernet) |
+| SMS | Twilio Python SDK 9.x |
+| Encryption | `cryptography` — Fernet (AES-128-CBC + HMAC-SHA256) |
 | Frontend | Tailwind CSS (CDN), Vanilla JS |
 
 ---
@@ -32,10 +47,9 @@ A lightweight Django web app for configuring and testing Twilio SMS credentials.
 ## Prerequisites
 
 - Python 3.11 or higher
-- A [Twilio account](https://www.twilio.com/) with:
-  - Account SID
-  - Auth Token
-  - A Twilio phone number capable of sending SMS
+- A [Twilio account](https://www.twilio.com/) with a phone number capable of sending SMS
+- For **Auth Token** auth: your Account SID and Auth Token (found on the [Twilio Console homepage](https://console.twilio.com))
+- For **API Key** auth: an API Key SID + Secret (create one at [Console → API keys & tokens](https://console.twilio.com/us1/account/keys-credentials/api-keys))
 
 ---
 
@@ -56,9 +70,16 @@ source .venv/bin/activate       # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+**Dependencies (`requirements.txt`):**
 
-Copy the example file and fill in your values:
+| Package | Version | Purpose |
+|---|---|---|
+| `Django` | 5.2 | Web framework |
+| `twilio` | 9.10.6 | Official Twilio Python SDK |
+| `cryptography` | 44.0.0 | Fernet encryption for secrets at rest |
+| `python-dotenv` | 1.0.1 | Loads `.env` into the environment |
+
+### 3. Configure environment variables
 
 ```bash
 cp .env.example .env
@@ -72,19 +93,19 @@ FIELD_ENCRYPTION_KEY=your-fernet-encryption-key
 DEBUG=True
 ```
 
-**Generating a Django secret key:**
+**Generate a Django secret key:**
 
 ```bash
 python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
 ```
 
-**Generating a Fernet encryption key:**
+**Generate a Fernet encryption key:**
 
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-> These two keys should be treated as secrets. Never commit `.env` to version control — it is already in `.gitignore`.
+> These two keys are app secrets — keep them in `.env` only. The file is already in `.gitignore` and must never be committed.
 
 ### 4. Run database migrations
 
@@ -92,67 +113,76 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 python manage.py migrate
 ```
 
+This creates a local `db.sqlite3` with two tables — one for Auth Token credentials and one for API Key credentials.
+
 ### 5. Start the development server
 
 ```bash
 source .venv/bin/activate && python manage.py runserver
 ```
 
-Open [http://localhost:8000](http://localhost:8000) in your browser.
-
 | Screen | URL |
 |---|---|
 | Auth Token | http://localhost:8000 |
 | API Keys | http://localhost:8000/api-key/ |
 
-> **Subsequent runs:** just `source .venv/bin/activate && python manage.py runserver` — no need to repeat the setup steps.
+> **Subsequent runs:** only `source .venv/bin/activate && python manage.py runserver` — no need to repeat the setup steps.
 
 ---
 
 ## Usage
 
-The app has two independent screens, selectable via the tab nav at the top:
+Both screens are reachable via the tab nav at the top of the app. They work independently — credentials are saved and tested separately for each auth method.
 
-| Screen | URL | Auth method |
+---
+
+### Auth Token Screen — `http://localhost:8000`
+
+**Where to find your credentials:** [Twilio Console homepage](https://console.twilio.com) — Account SID and Auth Token are shown at the top.
+
+**Fields:**
+
+| Field | Format | Description |
 |---|---|---|
-| Auth Token | `http://localhost:8000/` | Account SID + Auth Token |
-| API Keys | `http://localhost:8000/api-key/` | Account SID + API Key SID + API Key Secret |
+| Account SID | `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` | Your Twilio account identifier |
+| Auth Token | 32-char hex string | Master credential — keep it secret |
+| From Phone Number | `+15551234567` | Your Twilio number (E.164, US only) |
 
-Both screens work the same way and store their credentials independently in SQLite.
+1. Enter your credentials and click **Save Credentials**
+2. A green banner confirms the save; the form prefills on every subsequent visit
+3. Enter a recipient number and click **Send Test SMS**
 
-### Auth Token screen
+---
 
-1. Open `http://localhost:8000`
-2. In the **Credentials** card, enter:
-   - **Account SID** — starts with `AC`, found in your [Twilio Console](https://console.twilio.com)
-   - **Auth Token** — found below the Account SID in the console (use the eye icon to show/hide)
-   - **From Phone Number** — your Twilio number in E.164 format (e.g. `+15551234567`)
-3. Click **Save Credentials** — a green banner confirms the save
+### API Keys Screen — `http://localhost:8000/api-key/`
 
-### API Keys screen
+API Keys are Twilio's recommended authentication method for applications. Unlike the Auth Token, each key can be revoked independently, scoped to read-only access, and rotated without affecting other integrations.
 
-API Keys are the recommended auth method — they can be revoked individually without rotating your master auth token, and each key can have limited permissions.
+**Creating an API key:**
 
-1. Open `http://localhost:8000/api-key/`
-2. Create an API key in the [Twilio Console → API keys & tokens](https://console.twilio.com/us1/account/keys-credentials/api-keys) (copy the secret on creation — it's only shown once)
-3. In the **API Key Credentials** card, enter:
-   - **Account SID** — still required; used in Twilio API URL paths
-   - **API Key SID** — starts with `SK`
-   - **API Key Secret** — the secret shown when you created the key
-   - **From Phone Number** — your Twilio number in E.164 format
-4. Click **Save API Key Credentials**
+1. Go to [Twilio Console → API keys & tokens](https://console.twilio.com/us1/account/keys-credentials/api-keys)
+2. Click **Create API key**
+3. Give it a friendly name, choose **Standard** type (or **ReadOnly** if you only need to read — but sending SMS requires Standard)
+4. Copy the **SID** (`SK...`) and **Secret** — the secret is only shown once at creation time
 
-Credentials persist across server restarts. Both forms prefill with saved values on every page load. The API Key Secret is encrypted at rest using Fernet (same as the Auth Token).
+**Fields:**
 
-### Sending a test SMS
+| Field | Format | Description |
+|---|---|---|
+| Account SID | `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` | Still required — used in Twilio API URL paths even with key auth |
+| API Key SID | `SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` | The key identifier, starts with `SK` |
+| API Key Secret | 32-char string | The secret shown once on creation |
+| From Phone Number | `+15551234567` | Your Twilio number (E.164, US only) |
 
-1. In the **Send Test SMS** card, enter the recipient's phone number in E.164 format
-2. Click **Send Test SMS**
-3. The status banner shows the result, and a **Twilio Response** debug panel appears below with the full API response
+1. Enter your credentials and click **Save API Key Credentials**
+2. A green banner confirms the save; the API Key SID and Account SID prefill on every visit (the secret prefills too if saved)
+3. Enter a recipient number and click **Send Test SMS**
 
-### Reading the debug output
+---
 
-The debug panel shows the raw Twilio message object:
+### Debug Output
+
+After sending a test SMS, a **Twilio Response** panel appears with the full API response:
 
 ```json
 {
@@ -165,17 +195,21 @@ The debug panel shows the raw Twilio message object:
   "error_message": null,
   "price": null,
   "price_unit": "USD",
-  "date_created": "2026-05-06 18:00:00+00:00"
+  "date_created": "2026-05-07 18:00:00+00:00",
+  "auth_method": "api_key",
+  "api_key_sid": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 }
 ```
 
-**Common statuses:**
+> The `auth_method` and `api_key_sid` fields appear only on the API Keys screen, confirming which key was used.
+
+**Message statuses:**
 
 | Status | Meaning |
 |---|---|
 | `queued` | Twilio accepted the message; delivery is in progress |
 | `sent` | Passed to the carrier |
-| `delivered` | Confirmed delivered (requires status callbacks) |
+| `delivered` | Confirmed delivered (requires status callbacks to be configured) |
 | `failed` | Twilio rejected it before sending — check `error_code` |
 | `undelivered` | Carrier rejected it — check `error_code` |
 
@@ -184,8 +218,9 @@ The debug panel shows the raw Twilio message object:
 | Code | Meaning |
 |---|---|
 | `21211` | Invalid `To` phone number |
-| `21614` | `To` number is not a mobile number |
-| `21408` | Permission to send to this region not enabled |
+| `21614` | `To` number is not a mobile number capable of receiving SMS |
+| `21408` | Permission to send to this region not enabled on your account |
+| `20003` | Authentication failed — wrong credentials |
 | `30003` | Unreachable destination handset |
 | `30005` | Unknown destination handset |
 
@@ -195,39 +230,45 @@ The debug panel shows the raw Twilio message object:
 
 ```
 twilio-sms-python/
-├── .env                          # Local secrets (gitignored)
-├── .env.example                  # Template for .env
+├── .env                              # Local secrets (gitignored)
+├── .env.example                      # Template for .env
 ├── .gitignore
 ├── manage.py
 ├── requirements.txt
-├── config/                       # Django project package
-│   ├── settings.py               # App settings, loads from .env
-│   ├── urls.py                   # Root URL config
+├── config/                           # Django project package
+│   ├── settings.py                   # App settings, loads from .env
+│   ├── urls.py                       # Root URL config
 │   └── wsgi.py
-└── sms/                          # Main Django app
-    ├── crypto.py                 # Fernet encrypt/decrypt helpers
-    ├── models.py                 # TwilioConfig singleton model
-    ├── views.py                  # index, save_credentials, send_test_sms
-    ├── urls.py                   # App URL routes
+└── sms/                              # Main Django app
+    ├── crypto.py                     # Fernet encrypt/decrypt helpers
+    ├── models.py                     # TwilioConfig + TwilioApiKeyConfig singletons
+    ├── views.py                      # 6 views — 3 per auth method
+    ├── urls.py                       # App URL routes
     ├── migrations/
+    │   ├── 0001_initial.py           # TwilioConfig table
+    │   └── 0002_twilioapikeyconfig.py # TwilioApiKeyConfig table
     └── templates/
         └── sms/
-            └── index.html        # Single-page UI
+            ├── index.html            # Auth Token screen
+            └── index_api_key.html    # API Keys screen
 ```
 
 ### Key files
 
-**`sms/models.py`** — Two singleton models (`TwilioConfig` and `TwilioApiKeyConfig`), each enforced via `pk=1`. Only one row is ever written per model; saving always updates it in place.
+**`sms/models.py`** — Two singleton models, each enforced via `pk=1`. `TwilioConfig` stores Auth Token credentials; `TwilioApiKeyConfig` stores API Key credentials. Saving always upserts the single row.
 
-**`sms/crypto.py`** — Fernet symmetric encryption wrappers. The `FIELD_ENCRYPTION_KEY` env var must be a valid 32-byte URL-safe base64 Fernet key. Both the auth token and API key secret are encrypted before every database write and decrypted on every read.
+**`sms/crypto.py`** — Fernet encrypt/decrypt helpers. The `FIELD_ENCRYPTION_KEY` env var must be a valid 32-byte URL-safe base64 key. Both the auth token and API key secret are encrypted on every write and decrypted on every read.
 
-**`sms/views.py`** — Six views (three per auth method):
-- `GET /` — Auth Token screen with prefilled credentials
-- `POST /api/credentials/` — validates and saves Auth Token credentials
-- `POST /api/send-test/` — sends a test SMS via Auth Token auth
-- `GET /api-key/` — API Keys screen with prefilled credentials
-- `POST /api/credentials-api-key/` — validates and saves API Key credentials
-- `POST /api/send-test-api-key/` — sends a test SMS via API Key auth
+**`sms/views.py`** — Six views:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/` | Auth Token screen — prefills saved credentials |
+| `POST` | `/api/credentials/` | Save Auth Token credentials |
+| `POST` | `/api/send-test/` | Send test SMS via Auth Token |
+| `GET` | `/api-key/` | API Keys screen — prefills saved credentials |
+| `POST` | `/api/credentials-api-key/` | Save API Key credentials |
+| `POST` | `/api/send-test-api-key/` | Send test SMS via API Key auth |
 
 ---
 
@@ -235,9 +276,9 @@ twilio-sms-python/
 
 ### `POST /api/credentials/`
 
-Saves Twilio credentials to the database.
+Saves Auth Token credentials.
 
-**Request body:**
+**Request:**
 ```json
 {
   "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -246,26 +287,17 @@ Saves Twilio credentials to the database.
 }
 ```
 
-**Response (success):**
-```json
-{ "success": true }
-```
+**Response (success):** `{ "success": true }`
 
-**Response (error):**
-```json
-{ "success": false, "error": "Account SID must start with 'AC'" }
-```
+**Response (error):** `{ "success": false, "error": "Account SID must start with 'AC'" }`
 
 ---
 
 ### `POST /api/send-test/`
 
-Sends a test SMS using the saved credentials.
+Sends a test SMS using saved Auth Token credentials.
 
-**Request body:**
-```json
-{ "to_number": "+15559876543" }
-```
+**Request:** `{ "to_number": "+15559876543" }`
 
 **Response (success):**
 ```json
@@ -281,7 +313,7 @@ Sends a test SMS using the saved credentials.
     "error_message": null,
     "price": null,
     "price_unit": "USD",
-    "date_created": "2026-05-06 18:00:00+00:00"
+    "date_created": "2026-05-07 18:00:00+00:00"
   }
 }
 ```
@@ -291,10 +323,61 @@ Sends a test SMS using the saved credentials.
 {
   "success": false,
   "error": "The 'To' number is not a valid phone number.",
+  "debug": { "twilio_code": 21211, "status": 400, "details": {} }
+}
+```
+
+---
+
+### `POST /api/credentials-api-key/`
+
+Saves API Key credentials.
+
+**Request:**
+```json
+{
+  "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "api_key_sid": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "api_key_secret": "your_api_key_secret",
+  "from_number": "+15551234567"
+}
+```
+
+**Validation rules:**
+- `account_sid` must start with `AC`
+- `api_key_sid` must start with `SK`
+- `api_key_secret` must be non-empty
+- `from_number` must be E.164 format (`+1XXXXXXXXXX`)
+
+**Response (success):** `{ "success": true }`
+
+**Response (error):** `{ "success": false, "error": "API Key SID must start with 'SK'" }`
+
+---
+
+### `POST /api/send-test-api-key/`
+
+Sends a test SMS using saved API Key credentials. Initializes the Twilio client as `Client(api_key_sid, api_key_secret, account_sid)`.
+
+**Request:** `{ "to_number": "+15559876543" }`
+
+**Response (success):**
+```json
+{
+  "success": true,
   "debug": {
-    "twilio_code": 21211,
-    "status": 400,
-    "details": {}
+    "sid": "SMxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "status": "queued",
+    "to": "+15559876543",
+    "from": "+15551234567",
+    "direction": "outbound-api",
+    "error_code": null,
+    "error_message": null,
+    "price": null,
+    "price_unit": "USD",
+    "date_created": "2026-05-07 18:00:00+00:00",
+    "auth_method": "api_key",
+    "api_key_sid": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   }
 }
 ```
@@ -303,28 +386,39 @@ Sends a test SMS using the saved credentials.
 
 ## Security Notes
 
-- **Auth token encryption** — The Twilio auth token is encrypted with Fernet (AES-128-CBC + HMAC-SHA256) before being stored in SQLite. The encryption key lives in `.env` and is never committed.
-- **CSRF protection** — All POST endpoints are protected by Django's CSRF middleware. The JS reads the `csrftoken` cookie and sends it as the `X-CSRFToken` header.
-- **Local use only** — `ALLOWED_HOSTS` is restricted to `localhost` and `127.0.0.1`. This app is intended as a local developer tool, not a production service. Do not expose it to the public internet without adding authentication.
+- **Secrets encrypted at rest** — Both the Auth Token and API Key Secret are encrypted with Fernet (AES-128-CBC + HMAC-SHA256) before being stored in SQLite. The encryption key lives only in `.env`.
+- **CSRF protection** — All POST endpoints are protected by Django's CSRF middleware. The JS reads the `csrftoken` cookie and sends it as the `X-CSRFToken` header on every request.
+- **Local use only** — `ALLOWED_HOSTS` is restricted to `localhost` and `127.0.0.1`. Do not expose this app to the public internet without adding authentication.
+- **API Key Secret shown once** — Twilio only displays the API Key Secret at creation time. Save it before closing the console window.
 
 ---
 
 ## Development
 
-**Run checks:**
+**Run Django system checks:**
 ```bash
 python manage.py check
 ```
 
-**Verify credentials are encrypted in the database:**
+**Verify Auth Token credentials are encrypted:**
 ```bash
 sqlite3 db.sqlite3 "SELECT account_sid, from_number, auth_token_encrypted FROM sms_twilioconfig;"
 ```
-The `auth_token_encrypted` column should contain Fernet ciphertext beginning with `gAAAAA` — never your raw token.
+
+**Verify API Key credentials are encrypted:**
+```bash
+sqlite3 db.sqlite3 "SELECT account_sid, api_key_sid, from_number, api_key_secret_encrypted FROM sms_twilioapikeyconfig;"
+```
+
+Both `_encrypted` columns should contain Fernet ciphertext starting with `gAAAAA` — never the raw secret value.
 
 **Reset saved credentials:**
 ```bash
+# Auth Token
 sqlite3 db.sqlite3 "DELETE FROM sms_twilioconfig;"
+
+# API Keys
+sqlite3 db.sqlite3 "DELETE FROM sms_twilioapikeyconfig;"
 ```
 
 ---
